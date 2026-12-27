@@ -28,17 +28,33 @@ jobs:
 
       - name: Configure MinGW binutils (windres)
         run: |
-          $mingw = 'C:\msys64\mingw64\bin'
-          if (-not (Test-Path "$mingw\windres.exe")) {
-            throw "windres.exe not found in $mingw"
+          $candidates = @(
+            'C:\ProgramData\mingw64\mingw64\bin',
+            'C:\msys64\mingw64\bin',
+            'C:\msys64\ucrt64\bin',
+            'C:\Strawberry\c\bin'
+          )
+          $found = Get-Command windres.exe -ErrorAction SilentlyContinue
+          if ($found) {
+            $mingw = Split-Path -Parent $found.Source
+          } else {
+            $mingw = $candidates | Where-Object { Test-Path "$_\windres.exe" } | Select-Object -First 1
           }
+          if (-not $mingw) {
+            choco install mingw --no-progress -y
+            $mingw = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin'
+          }
+          if (-not (Test-Path "$mingw\windres.exe")) {
+            throw "windres.exe not found"
+          }
+          Write-Host "Using MinGW binutils from $mingw"
+          Add-Content -Path $env:GITHUB_PATH -Value $mingw
           $sysroot = rustc --print sysroot
           $gnu = "$sysroot\lib\rustlib\x86_64-pc-windows-gnu"
-          Add-Content -Path $env:GITHUB_PATH -Value $mingw
-          Add-Content -Path $env:GITHUB_PATH -Value "$gnu\bin"
-          Add-Content -Path $env:GITHUB_PATH -Value "$gnu\bin\self-contained"
-          Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$gnu\bin\self-contained\x86_64-w64-mingw32-gcc.exe"
-          Add-Content -Path $env:GITHUB_ENV -Value "LIBRARY_PATH=$gnu\lib\self-contained"
+          if (Test-Path "$gnu\bin\self-contained\x86_64-w64-mingw32-gcc.exe") {
+            Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$gnu\bin\self-contained\x86_64-w64-mingw32-gcc.exe"
+            Add-Content -Path $env:GITHUB_ENV -Value "LIBRARY_PATH=$gnu\lib\self-contained"
+          }
 
       - name: Cache Cargo registry and build artifacts
         uses: actions/cache@v4

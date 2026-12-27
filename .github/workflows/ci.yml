@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-windows:
+    name: Rust Build & Test (Windows x64 GNU)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust GNU toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --component rustfmt clippy --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          rustc -vV
+
+      - name: Configure MinGW binutils (windres)
+        run: |
+          $mingw = 'C:\msys64\mingw64\bin'
+          if (-not (Test-Path "$mingw\windres.exe")) {
+            throw "windres.exe not found in $mingw"
+          }
+          $sysroot = rustc --print sysroot
+          $gnu = "$sysroot\lib\rustlib\x86_64-pc-windows-gnu"
+          Add-Content -Path $env:GITHUB_PATH -Value $mingw
+          Add-Content -Path $env:GITHUB_PATH -Value "$gnu\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "$gnu\bin\self-contained"
+          Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$gnu\bin\self-contained\x86_64-w64-mingw32-gcc.exe"
+          Add-Content -Path $env:GITHUB_ENV -Value "LIBRARY_PATH=$gnu\lib\self-contained"
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Verify formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+
+      - name: Run unit and UI tests
+        run: cargo test --locked --release
+
+      - name: Build release binary
+        run: cargo build --locked --release
